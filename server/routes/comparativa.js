@@ -6,7 +6,7 @@ const U = require("../usuariosArchivo");
 const store = require("../storePagos");
 r.post("/solicitar", auth, async (req, res) => { const s = store.readSol(); if (s.some((x) => x.userId === req.userId && x.estado === "pendiente")) return res.status(400).json({ error: "ya hay solicitud pendiente" }); const u = await U.unoPorId(req.userId); s.push({ id: crypto.randomUUID(), userId: req.userId, email: u?.email || "?", euros: store.euros, estado: "pendiente", creado: Date.now() }); store.writeSol(s); res.json({ ok: true }); });
 r.get("/creditos", auth, (req, res) => { const c = store.readCre(), s = store.readSol(); res.json({ n: Number(c[req.userId]) || 0, espera: s.some((x) => x.userId === req.userId && x.estado === "pendiente") }); });
-r.post("/usar", auth, (req, res) => { const c = store.readCre(), n = Number(c[req.userId]) || 0; if (n < 1) return res.status(400).json({ error: "necesitas pagar comparativa" }); c[req.userId] = n - 1; store.writeCre(c); res.json({ ok: true }); });
+r.post("/usar", auth, async (req, res) => { const u = await U.unoPorId(req.userId); if (u?.rol === "admin") return res.json({ ok: true }); const c = store.readCre(), n = Number(c[req.userId]) || 0; if (n < 1) return res.status(400).json({ error: "necesitas pagar comparativa" }); c[req.userId] = n - 1; store.writeCre(c); res.json({ ok: true }); });
 r.get("/admin/pendientes", auth, soloAdm, (_, res) => res.json(store.readSol().filter((x) => x.estado === "pendiente")));
 r.post("/admin/confirmar", auth, soloAdm, (req, res) => { if (!store.confirmar((req.body || {}).id)) return res.status(404).json({ error: "no existe" }); res.json({ ok: true }); });
 module.exports = r;

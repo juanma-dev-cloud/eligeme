@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './App.css';
 import { DEMO } from './demoProductos';
 import { compararLista } from './compara';
@@ -17,16 +17,14 @@ function pillYEmoji(p) {
   const c = p.categoria || '';
   return [CAT_PIL[c] || c || '—', ICO[c] || '🛒'];
 }
-const ROOT = (
-  import.meta.env.DEV ? '' : ((import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, ''))
-);
+const ROOT = ((import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000').replace(/\/$/, ''));
 
 function FotoProd({ url, emoji }) {
   const [mal, setMal] = useState(!url);
   if (mal) return <div className="card-art" aria-hidden="true">{emoji}</div>;
   return (
     <div className="card-photo">
-      <img referrerPolicy="no-referrer" src={url} alt="" loading="lazy" decoding="async" onError={() => setMal(true)} />
+      <img src={url} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setMal(true)} />
     </div>
   );
 }
@@ -47,14 +45,56 @@ function api(path, opts = {}) {
       throw e instanceof Error ? e : new Error('fallo red');
     });
 }
+function nombreVisible(x = {}) {
+  const n = String(x.nombre || '').trim();
+  if (n) return n.split(/\s+/)[0] || n;
+  const e = String(x.email || '').toLowerCase().trim();
+  if (e === 'admin@admin.es') return 'administrador';
+  if (e === 'hola@hola.es') return 'hola';
+  return x.email || '';
+}
+function esSesionInvalida(msg = '') {
+  const m = String(msg || '').toLowerCase();
+  return m.includes('no user') || m.includes('token malo') || m.includes('sin token') || m.includes('401');
+}
 export default function App() {
   const [page, setPage] = useState('tienda');
   const [log, setLog] = useState(() => !!localStorage.getItem('t'));
-  const [email, setE] = useState(''), [pass, setP] = useState(''), [msg, setM] = useState('');
+  const [sesEmail, setSesEmail] = useState(() => localStorage.getItem('se') || '');
+  const [email, setE] = useState(''), [pass, setP] = useState(''), [nom, setNom] = useState(''), [ape, setApe] = useState(''), [tel, setTel] = useState(''), [msg, setM] = useState('');
   const [adm, setAdm] = useState(false), [cred, setCred] = useState(0), [esp, setEsp] = useState(false), [cmpM, setCmpM] = useState(''), [miEmail, setMiEmail] = useState('');
   const [admTab, setAdmTab] = useState('usuarios'), [users, setUsers] = useState([]), [notifs, setNotifs] = useState([]), [uForm, setUForm] = useState(null), [nuevoE, setNuevoE] = useState(''), [nuevoP, setNuevoP] = useState('');
   const [list, setL] = useState(DEMO), [cat, setCat] = useState('todas');
   const [presC, setPresC] = useState(''), [usoC, setUsoC] = useState('general'), [prioC, setPrioC] = useState('mix'), [cmpOn, setCmpOn] = useState(false);
+  const [paySecs, setPaySecs] = useState(0);
+  const [payDone, setPayDone] = useState(false);
+  const [toast, setToast] = useState('');
+  const [perfil, setPerfil] = useState({ email: '', nombre: '', apellidos: '', telefono: '' });
+  const [editCampo, setEditCampo] = useState('');
+  const [editVal, setEditVal] = useState('');
+  const prevCred = useRef(0), prevEsp = useRef(false);
+  function cerrarSesionPorError() {
+    localStorage.removeItem('t');
+    localStorage.removeItem('se');
+    setLog(false);
+    setSesEmail('');
+    setAdm(false);
+    setPage('login');
+    setM('Tu sesión caducó. Entra de nuevo.');
+  }
+  async function syncMe() {
+    let x;
+    try { x = await api('/api/auth/me'); }
+    catch (e) {
+      if (!String(e.message || '').includes('404') || !sesEmail) throw e;
+      x = await api('/api/auth/me?email=' + encodeURIComponent(sesEmail));
+    }
+    setAdm(!!x.admin);
+    setMiEmail(nombreVisible(x));
+    setPerfil({ email: x.email || '', nombre: x.nombre || '', apellidos: x.apellidos || '', telefono: x.telefono || '' });
+    if (x.email) { localStorage.setItem('se', x.email); setSesEmail(x.email); }
+    return x;
+  }
   useEffect(() => {
     api('/api/productos')
       .then((x) => { if (Array.isArray(x) && x.length) setL(x); else setL(DEMO); })
@@ -62,10 +102,39 @@ export default function App() {
   }, []);
   useEffect(() => { if (!log) setCmpOn(false); }, [log]);
   useEffect(() => {
-    if (!log) { setAdm(false); setCred(0); setEsp(false); return; }
-    api('/api/auth/me').then((x) => setAdm(!!x.admin)).catch(() => {});
-    api('/api/comparativa/creditos').then((x) => { setCred(x.n || 0); setEsp(!!x.espera); }).catch(() => {});
+    if (!log) { setAdm(false); setCred(0); setEsp(false); setMiEmail(''); return; }
+    syncMe().catch((e) => { if (esSesionInvalida(e.message)) cerrarSesionPorError(); });
+    api('/api/comparativa/creditos').then((x) => { const n = x.n || 0, e = !!x.espera; setCred(n); setEsp(e); prevCred.current = n; prevEsp.current = e; }).catch(() => {});
   }, [log]);
+  useEffect(() => {
+    if (page !== 'perfil' || !log) return;
+    syncMe().catch((e) => {
+      if (esSesionInvalida(e.message)) cerrarSesionPorError();
+    });
+  }, [page, log]);
+  useEffect(() => {
+    if (!log || adm) return;
+    const t = setInterval(async () => {
+      try {
+        const x = await api('/api/comparativa/creditos');
+        const n = x.n || 0, e = !!x.espera;
+        if (prevEsp.current && !e && n > prevCred.current) {
+          setPayDone(true);
+          setCmpM('Pago confirmado. Ya puedes comparar.');
+          setToast('Pago realizado: se ha añadido 1 token para usar el comparador.');
+          setTimeout(() => setToast(''), 2600);
+          if (page === 'pasarela') setTimeout(() => setPage('tienda'), 1400);
+        }
+        setCred(n); setEsp(e); prevCred.current = n; prevEsp.current = e;
+      } catch {}
+    }, 3000);
+    return () => clearInterval(t);
+  }, [log, adm, page]);
+  useEffect(() => {
+    if (page !== 'pasarela') return;
+    const t = setInterval(() => setPaySecs((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [page]);
   useEffect(() => {
     if (page !== 'admin' || !adm) return;
     (async () => {
@@ -76,24 +145,25 @@ export default function App() {
   async function login() {
     try {
       const x = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password: pass }) });
-      if (x.token) { localStorage.setItem('t', x.token); setLog(true); setAdm(!!x.admin); setM(''); setE(''); setP(''); setPage('tienda'); } else setM(x.error || 'error');
+      if (x.token) { localStorage.setItem('t', x.token); localStorage.setItem('se', x.email || email); setSesEmail(x.email || email); setLog(true); setAdm(!!x.admin); setMiEmail(nombreVisible({ ...x, email: x.email || email })); setM(''); setE(''); setP(''); setPage('tienda'); } else setM(x.error || 'error');
     } catch (e) { setM(String(e.message || 'error')); }
   }
   async function registro() {
     try {
-      const x = await api('/api/auth/registro', { method: 'POST', body: JSON.stringify({ email, password: pass }) });
-      if (x.ok) { setM('Listo: entra con tu email y contraseña.'); setPage('login'); } else setM(x.error);
+      const x = await api('/api/auth/registro', { method: 'POST', body: JSON.stringify({ email, password: pass, nombre: nom, apellidos: ape, telefono: tel }) });
+      if (x.ok) { setM('Listo: entra con tu email y contraseña.'); setNom(''); setApe(''); setTel(''); setPage('login'); } else setM(x.error);
     } catch (e) { setM(String(e.message || 'error')); }
   }
   async function refCred() {
-    try { const x = await api('/api/comparativa/creditos'); setCred(x.n || 0); setEsp(!!x.espera); } catch (e) {}
+    try { const x = await api('/api/comparativa/creditos'); const n = x.n || 0, e = !!x.espera; setCred(n); setEsp(e); prevCred.current = n; prevEsp.current = e; } catch (e) {}
   }
   async function solPago() {
-    try { await api('/api/comparativa/solicitar', { method: 'POST' }); setCmpM('Pedido al admin. Espera confirmación.'); refCred(); }
+    try { await api('/api/comparativa/solicitar', { method: 'POST' }); setCmpM('Pedido al admin. Espera confirmación.'); setPayDone(false); setPaySecs(0); setPage('pasarela'); refCred(); }
     catch (e) { const m = String(e.message || ''); setCmpM(m.includes('404') ? '' : m); }
   }
   async function activCmp() {
     if (cmpOn) return;
+    if (adm) { setCmpOn(true); setCmpM(''); return; }
     try { await api('/api/comparativa/usar', { method: 'POST' }); setCmpOn(true); setCmpM(''); refCred(); }
     catch (e) { const m = String(e.message || ''); setCmpM(m.includes('404') ? '' : m); }
   }
@@ -122,6 +192,38 @@ export default function App() {
   async function aceptPagoNotif(id) {
     try { await api('/api/admin/notificaciones/confirmar', { method: 'POST', body: JSON.stringify({ id }) }); await loadAdmin(); } catch (e) { alert(e.message); }
   }
+  async function guardarCampo(campo) {
+    try {
+      if (!campo) return;
+      const body = { [campo]: editVal, email: sesEmail || perfil.email };
+      let x;
+      try {
+        x = await api('/api/auth/me', { method: 'PUT', body: JSON.stringify(body) });
+      } catch (e) {
+        const m = String(e.message || '');
+        if (!m.includes('404')) throw e;
+        try { x = await api('/api/auth/me', { method: 'PATCH', body: JSON.stringify(body) }); }
+        catch (e2) {
+          const m2 = String(e2.message || '');
+          if (!m2.includes('404')) throw e2;
+          x = await api('/api/auth/me/editar', { method: 'POST', body: JSON.stringify(body) });
+        }
+      }
+      if (x?.ok) {
+        setPerfil((p) => ({ ...p, [campo]: editVal }));
+        setEditCampo('');
+        setEditVal('');
+        if (x.user) setMiEmail(nombreVisible(x.user));
+        await syncMe();
+        setToast('Perfil actualizado.');
+        setTimeout(() => setToast(''), 2200);
+      }
+    } catch (e) {
+      const m = String(e.message || 'error');
+      if (esSesionInvalida(m)) { cerrarSesionPorError(); return; }
+      alert(m);
+    }
+  }
   const tit = { pc: 'PC y portátiles', phone: 'Smartphones y tablets', monitor: 'Monitores', periferico: 'Periféricos', componente: 'Componentes y redes', otros: 'Otros' };
   const ord = ['pc', 'phone', 'monitor', 'periferico', 'componente'];
   const grupos = ord.map((c) => ({ c, items: list.filter((p) => p.categoria === c) })).filter((g) => g.items.length);
@@ -134,12 +236,11 @@ export default function App() {
     if (!cmpOn) return null;
     const top = compararLista(items, presC, usoC, prioC);
     if (!top.length) return <div className="reco vacio">Sin productos dentro de tu máximo € en este bloque.</div>;
-    const a = top[0], b = top[1];
+    const a = top[0];
     return (
       <div className="reco ideas-clave">
         <span className="tag">Idea clave</span>
         <p><strong>{a.p.nombre}</strong> — {a.p.precio} € · {a.texto}</p>
-        {b && <p className="reco2">2ª opción: {b.p.nombre} ({b.p.precio} €)</p>}
       </div>
     );
   }
@@ -148,13 +249,12 @@ export default function App() {
 
   function grilla(items) {
     const orden = cmpOn ? compararLista(items, presC, usoC, prioC) : [];
-    const p1 = orden[0]?.p, p2 = orden[1]?.p;
+    const p1 = orden[0]?.p;
     return (
       <div className="grid">
         {items.map((pr, i) => {
           let cx = 'card';
           if (cmpOn && mismo(pr, p1)) cx += ' mejor';
-          else if (cmpOn && mismo(pr, p2)) cx += ' segunda';
           const catk = pr.categoria || '';
           const [txPill, em] = pillYEmoji(pr);
           return (
@@ -171,8 +271,14 @@ export default function App() {
     );
   }
 
+  const pasoValida = paySecs < 2 ? 'run' : 'ok';
+  const pasoRegistra = paySecs >= 2 ? (paySecs < 4 ? 'run' : 'ok') : '';
+  const pasoPendiente = cred > 0 ? 'ok' : (paySecs >= 4 ? 'run' : '');
+  const pasoConfirmado = payDone ? 'ok run' : '';
+
   return (
     <div className="shell">
+      {toast && <div className="toastSimple">{toast}</div>}
       <header className="bar">
         <div className="brand"><strong>ELIGEME</strong><span>tienda informática</span></div>
         <nav>
@@ -184,8 +290,9 @@ export default function App() {
           <button type="button" onClick={() => { setPage('tienda'); setCat('componente'); }}>Componentes</button>
         </nav>
         <div className="auth">
+          {log && <button type="button" className="outline" onClick={() => setPage('perfil')}>Mi perfil</button>}
           {log && adm && <button type="button" className="outline" onClick={() => setPage('admin')}>Admin</button>}
-          {log ? <button type="button" onClick={() => { localStorage.removeItem('t'); setLog(false); setPage('tienda'); }}>Salir</button> : (
+          {log ? <><span className="userSesion">{miEmail}</span><button type="button" onClick={() => { localStorage.removeItem('t'); localStorage.removeItem('se'); setSesEmail(''); setLog(false); setPage('tienda'); }}>Salir</button></> : (
             <><button type="button" className="outline" onClick={() => { setPage('login'); setM(''); }}>Login</button>
             <button type="button" onClick={() => { setPage('registro'); setM(''); }}>Registro</button></>
           )}
@@ -204,11 +311,11 @@ export default function App() {
                 <span>✓ Catálogo amplio IT</span>
               </div>
             </section>
-            <p className="lead-sub">{log ? 'Cada comparativa son 2,99 € de pago simulado: pides el cobro, el admin lo confirma y ganas 1 uso del comparador.' : 'Aquí tienes todo el muestrario. Catálogo abierto; el comparador por presupuesto/uso solo está disponible si entras con tu cuenta.'}</p>
+            <p className="lead-sub">{log ? (adm ? 'Como administrador puedes usar el comparador directamente en todas las categorías.' : 'Cada comparativa son 2,99 €: pides el cobro, el admin lo confirma y ganas 1 uso del comparador.') : 'Aquí tienes todo el muestrario. Catálogo abierto; el comparador por presupuesto/uso solo está disponible si entras con tu cuenta.'}</p>
             {log ? (
               <div className="comparador panel">
-                <strong>Comparador (2,99 € por comparativa, simulado)</strong>
-                <p className="hint">Tienes <b>{cred}</b> crédito(s). {esp ? 'Hay una solicitud de pago en revisión.' : ''}</p>
+                <strong>Comparador</strong>
+                <p className="hint">{adm ? 'Puedes lanzar comparativas desde este panel.' : <>Tienes <b>{cred}</b> crédito(s). {esp ? 'Hay una solicitud de pago en revisión.' : ''}</>}</p>
                 <div className="cols">
                   <label>Máximo € <input type="number" placeholder="vacío = sin límite" value={presC} onChange={(e) => setPresC(e.target.value)} /></label>
                   <label>Uso
@@ -229,11 +336,11 @@ export default function App() {
                     </select>
                   </label>
                 </div>
-                <div className="payRow">
-                  <button type="button" className="outline" disabled={esp} onClick={solPago}>Pagar 2,99 € (simulado)</button>
+                {!adm && <div className="payRow">
+                  <button type="button" className="outline" disabled={esp} onClick={solPago}>Pagar 2,99 €</button>
                   <button type="button" className="ghostSmall" onClick={refCred}>Actualizar</button>
-                </div>
-                <button type="button" className="go" disabled={cred < 1 || cmpOn} onClick={activCmp}>Buscar mejor en cada categoría</button>
+                </div>}
+                <button type="button" className="go" disabled={(!adm && cred < 1) || cmpOn} onClick={activCmp}>Buscar mejor en cada categoría</button>
                 <button type="button" className="ghostSmall" onClick={() => setCmpOn(false)}>Quitar filtros recomendados</button>
                 {cmpM && !String(cmpM).includes('404') && <p className="hint">{cmpM}</p>}
               </div>
@@ -268,8 +375,10 @@ export default function App() {
         )}
         {page === 'admin' && log && (
           <div className="formbox panel adminPanel">
-            <h2>Panel administrador</h2>
-            <button type="button" className="ghost" onClick={() => setPage('tienda')}>Volver</button>
+            <div className="adminHead">
+              <h2>Panel administrador</h2>
+              <button type="button" className="btnBack" onClick={() => setPage('tienda')}>Volver</button>
+            </div>
             {!adm ? <p className="hint">Solo el admin puede usar esto.</p> : (
               <>
                 <div className="adminTabs">
@@ -303,7 +412,7 @@ export default function App() {
                                 <td>{u.uso || '—'}</td>
                                 <td>{u.presupuesto ?? '—'}</td>
                                 <td>—</td>
-                                <td><button type="button" className="ghostSmall" onClick={() => setUForm({ id: String(u._id), email: u.email || '', uso: u.uso || '', presupuesto: String(u.presupuesto ?? ''), password: '' })}>Editar</button>{' '}<button type="button" className="ghostSmall" onClick={() => delUser(String(u._id))}>Borrar</button></td>
+                                <td><button type="button" className="btnEdit" onClick={() => setUForm({ id: String(u._id), email: u.email || '', uso: u.uso || '', presupuesto: String(u.presupuesto ?? ''), password: '' })}>Editar</button>{' '}<button type="button" className="btnEdit" onClick={() => delUser(String(u._id))}>Borrar</button></td>
                               </>
                             )}
                           </tr>
@@ -328,11 +437,39 @@ export default function App() {
             )}
           </div>
         )}
+        {page === 'perfil' && log && (
+          <div className="formbox panel perfilBox">
+            <h2>Mi perfil</h2>
+            <div className="perfilFila"><small>Email</small><div className="perfilDato fijo">{perfil.email || '—'}</div></div>
+            <div className="perfilFila"><small>Nombre</small>{editCampo === 'nombre' ? <div><input value={editVal} onChange={(e) => setEditVal(e.target.value)} placeholder="nombre" /><button type="button" onClick={() => guardarCampo('nombre')}>Guardar</button><button type="button" className="btnBack" onClick={() => setEditCampo('')}>Cancelar</button></div> : <div className="perfilView"><div className="perfilDato">{perfil.nombre || '—'}</div><button type="button" className="btnEdit" onClick={() => { setEditCampo('nombre'); setEditVal(perfil.nombre || ''); }}>Editar</button></div>}</div>
+            <div className="perfilFila"><small>Apellidos</small>{editCampo === 'apellidos' ? <div><input value={editVal} onChange={(e) => setEditVal(e.target.value)} placeholder="apellidos" /><button type="button" onClick={() => guardarCampo('apellidos')}>Guardar</button><button type="button" className="btnBack" onClick={() => setEditCampo('')}>Cancelar</button></div> : <div className="perfilView"><div className="perfilDato">{perfil.apellidos || '—'}</div><button type="button" className="btnEdit" onClick={() => { setEditCampo('apellidos'); setEditVal(perfil.apellidos || ''); }}>Editar</button></div>}</div>
+            <div className="perfilFila"><small>Teléfono</small>{editCampo === 'telefono' ? <div><input value={editVal} onChange={(e) => setEditVal(e.target.value)} placeholder="teléfono" /><button type="button" onClick={() => guardarCampo('telefono')}>Guardar</button><button type="button" className="btnBack" onClick={() => setEditCampo('')}>Cancelar</button></div> : <div className="perfilView"><div className="perfilDato">{perfil.telefono || '—'}</div><button type="button" className="btnEdit" onClick={() => { setEditCampo('telefono'); setEditVal(perfil.telefono || ''); }}>Editar</button></div>}</div>
+            <button type="button" className="btnBack" onClick={() => setPage('tienda')}>Volver</button>
+          </div>
+        )}
+        {page === 'pasarela' && log && !adm && (
+          <div className="panel pasarela">
+            <h2>Procesando pago</h2>
+            <p className="hint">Conectando con pasarela... Tiempo: {paySecs}s</p>
+            <div className="pasarelaSpin" aria-hidden="true" />
+            <ul className="pasosPago">
+              <li className={pasoValida}>Validando operación</li>
+              <li className={pasoRegistra}>Registrando solicitud</li>
+              <li className={pasoPendiente}>Pendiente de confirmación</li>
+              <li className={pasoConfirmado}>Pago confirmado</li>
+            </ul>
+            <p className="hint">Te devolvemos al comparador automáticamente cuando se confirme.</p>
+            <button type="button" className="ghost" onClick={() => setPage('tienda')}>Volver al catálogo</button>
+          </div>
+        )}
         {(page === 'login' || page === 'registro') && (
           <div className="formbox">
             <h2>{page === 'login' ? 'Entrar' : 'Registro'}</h2>
             <input value={email} onChange={(e) => setE(e.target.value)} placeholder="email" />
             <input type="password" value={pass} onChange={(e) => setP(e.target.value)} placeholder="contraseña" />
+            {page === 'registro' && <input value={nom} onChange={(e) => setNom(e.target.value)} placeholder="nombre" />}
+            {page === 'registro' && <input value={ape} onChange={(e) => setApe(e.target.value)} placeholder="apellidos" />}
+            {page === 'registro' && <input value={tel} onChange={(e) => setTel(e.target.value)} placeholder="teléfono (opcional)" />}
             {page === 'login' ? <button type="button" onClick={login}>Entrar</button> : <button type="button" onClick={registro}>Crear cuenta</button>}
             <button type="button" className="ghost" onClick={() => setPage('tienda')}>Volver</button>
             {msg && <p className="m">{msg}</p>}

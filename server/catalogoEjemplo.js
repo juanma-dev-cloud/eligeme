@@ -7,7 +7,7 @@ const rows = [
   { nombre: "Chromebook", categoria: "pc", precio: 299, specs: "estudiante, 8GB" },
   { nombre: "Torre gamer RGB", categoria: "pc", precio: 1599, specs: "RTX 4070, liquid" },
   { nombre: "Smartphone Android", categoria: "phone", tipo: "smartphone", precio: 279, specs: '6.5", 128GB, 5G' },
-  { nombre: "iPhone ref.", categoria: "phone", tipo: "smartphone", precio: 759, specs: "128GB, garantía" },
+  { nombre: "iPhone", categoria: "phone", tipo: "smartphone", precio: 759, specs: "128GB, garantía" },
   { nombre: 'Tablet 10"', categoria: "phone", tipo: "tablet", precio: 199, specs: "64GB WiFi funda" },
   { nombre: "Smartwatch sport", categoria: "phone", tipo: "smartwatch", precio: 149, specs: "GPS pulsómetro" },
   { nombre: "Android gama alta", categoria: "phone", tipo: "smartphone", precio: 629, specs: "256GB 120Hz" },
