@@ -69,6 +69,8 @@ export default function App() {
   const [paySecs, setPaySecs] = useState(0);
   const [payDone, setPayDone] = useState(false);
   const [toast, setToast] = useState('');
+  const [credFlash, setCredFlash] = useState(false);
+  const [prodVer, setProdVer] = useState(null);
   const [perfil, setPerfil] = useState({ email: '', nombre: '', apellidos: '', telefono: '' });
   const [editCampo, setEditCampo] = useState('');
   const [editVal, setEditVal] = useState('');
@@ -122,6 +124,8 @@ export default function App() {
           setPayDone(true);
           setCmpM('Pago confirmado. Ya puedes comparar.');
           setToast('Pago realizado: se ha añadido 1 token para usar el comparador.');
+          setCredFlash(true);
+          setTimeout(() => setCredFlash(false), 3000);
           setTimeout(() => setToast(''), 2600);
           if (page === 'pasarela') setTimeout(() => setPage('tienda'), 1400);
         }
@@ -166,6 +170,12 @@ export default function App() {
     if (adm) { setCmpOn(true); setCmpM(''); return; }
     try { await api('/api/comparativa/usar', { method: 'POST' }); setCmpOn(true); setCmpM(''); refCred(); }
     catch (e) { const m = String(e.message || ''); setCmpM(m.includes('404') ? '' : m); }
+  }
+  function resetFiltros() {
+    setPresC('');
+    setUsoC('general');
+    setPrioC('mix');
+    setCmpOn(false);
   }
   async function loadAdmin() {
     try { setUsers(await api('/api/admin/usuarios')); } catch (e) { setUsers([]); }
@@ -263,7 +273,7 @@ export default function App() {
               <span className="catpill">{txPill}</span>
               <h3>{pr.nombre}</h3>
               <p className="spec">{pr.specs}</p>
-              <div className="precWrap"><b className="price">{pr.precio} €</b><span className="buyHint">ver</span></div>
+              <div className="precWrap"><b className="price">{pr.precio} €</b><button type="button" className="buyBtn" onClick={() => setProdVer(pr)}>Ver</button></div>
             </article>
           );
         })}
@@ -315,7 +325,12 @@ export default function App() {
             {log ? (
               <div className="comparador panel">
                 <strong>Comparador</strong>
-                <p className="hint">{adm ? 'Puedes lanzar comparativas desde este panel.' : <>Tienes <b>{cred}</b> crédito(s). {esp ? 'Hay una solicitud de pago en revisión.' : ''}</>}</p>
+                <div className={"hint credHintRow " + (credFlash ? "credFlash" : "")}>
+                  {adm ? 'Puedes lanzar comparativas desde este panel.' : <>
+                    <span>Tienes <b>{cred}</b> crédito(s). {credFlash && <span className="credPlus">+1</span>} {esp ? 'Hay una solicitud de pago en revisión.' : ''}</span>
+                    <button type="button" className="ghostSmall credRefreshBtn" onClick={refCred}>Actualizar</button>
+                  </>}
+                </div>
                 <div className="cols">
                   <label>Máximo € <input type="number" placeholder="vacío = sin límite" value={presC} onChange={(e) => setPresC(e.target.value)} /></label>
                   <label>Uso
@@ -338,10 +353,9 @@ export default function App() {
                 </div>
                 {!adm && <div className="payRow">
                   <button type="button" className="outline" disabled={esp} onClick={solPago}>Pagar 2,99 €</button>
-                  <button type="button" className="ghostSmall" onClick={refCred}>Actualizar</button>
                 </div>}
                 <button type="button" className="go" disabled={(!adm && cred < 1) || cmpOn} onClick={activCmp}>Buscar mejor en cada categoría</button>
-                <button type="button" className="ghostSmall" onClick={() => setCmpOn(false)}>Quitar filtros recomendados</button>
+                <button type="button" className="ghostSmall" onClick={resetFiltros}>Restablecer filtros</button>
                 {cmpM && !String(cmpM).includes('404') && <p className="hint">{cmpM}</p>}
               </div>
             ) : (
@@ -476,6 +490,23 @@ export default function App() {
           </div>
         )}
       </main>
+      {prodVer && (
+        <div className="modalWrap" onClick={() => setProdVer(null)}>
+          <div className="modalBox" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="modalClose" onClick={() => setProdVer(null)}>X</button>
+            <h3>{prodVer.nombre}</h3>
+            <div className="modalImg"><img src={prodVer.imagen} alt={prodVer.nombre} /></div>
+            <p><b>Precio:</b> {prodVer.precio} €</p>
+            <p><b>Categoría:</b> {prodVer.categoria || '—'}</p>
+            <div className="specBox">
+              <b>Características:</b>
+              <ul className="specList">
+                {String(prodVer.specs || '').split(/,\s+/).map((x) => x.trim()).filter(Boolean).map((x, i) => <li key={String(i)}>{x}</li>)}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
