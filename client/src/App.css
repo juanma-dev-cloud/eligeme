@@ -410,7 +410,13 @@
   color: var(--muted);
   flex: 1;
   line-height: 1.4;
-  min-height: 2.5rem;
+  min-height: 3.35rem;
+  max-height: 3.35rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 .precWrap { margin-top: auto; padding-top: 0.5rem; border-top: 1px solid #f4f4f5; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .card b.price { font-size: 1rem; font-weight: 700; color: var(--teal-dark); }
@@ -704,6 +710,11 @@
 .card-photo img[src*="/catalogo/d25.jpg"], .modalImg img[src*="/catalogo/d25.jpg"] { object-fit: cover; background: #fff; }
 .modalImg img[src*="/catalogo/d25.jpg"] { object-fit: contain; transform: scale(1.5); }
 .modalImg img[src*="/catalogo/d27.jpg"] { object-fit: contain; transform: scale(1.5); }
+.modalImg img[src*="/catalogo/d31.jpg"] { object-fit: contain; transform: scale(1.5); }
+.modalImg img[src*="/catalogo/d32.jpg"] { object-fit: contain; transform: scale(1.5); }
+.modalImg img[src*="/catalogo/d33.jpg"] { object-fit: contain; transform: scale(1.5); }
+.modalImg img[src*="/catalogo/d26.jpg"] { object-fit: contain; transform: scale(1.5); }
+.modalImg img[src*="/catalogo/d04.jpg"] { object-fit: contain; transform: scale(1.5); }
 .modalImg img[src*="/catalogo/d28.jpg"] { object-fit: contain; transform: scale(1.5); }
 .modalImg img[src*="/catalogo/d29.jpg"] { object-fit: contain; transform: scale(1.5); }
 .modalImg img[src*="/catalogo/d03.jpg"] { object-fit: contain; transform: scale(1.5); }

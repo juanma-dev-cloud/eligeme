@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import './App.css';
-import { DEMO } from './demoProductos';
 import { compararLista } from './compara';
 const ICO = { pc: '💻', phone: '📱', monitor: '🖥', periferico: '⌨️', componente: '⚡', otros: '📦' };
 /** badge + foto si pollination falla: por producto real, no solo por sección */
@@ -12,6 +11,35 @@ const PIL = {
   feature_phone: 'Móvil básico',
 };
 const CAT_PIL = { pc: 'PC', phone: 'Móvil', monitor: 'Monitor', periferico: 'Periférico', componente: 'Componente', otros: 'Otro' };
+const IMG_BY_NAME = {
+  'Portátil 15"': "/catalogo/d01.jpg",
+  "Portátil gaming": "/catalogo/d02.jpg",
+  "PC sobremesa oficina": "/catalogo/d03.jpg",
+  "Mini PC": "/catalogo/d04.jpg",
+  'Ultrabook 14"': "/catalogo/d05.jpg",
+  "Chromebook": "/catalogo/d06.jpg",
+  "Torre gamer RGB": "/catalogo/d07.jpg",
+  "Smartphone Android": "/catalogo/d08.jpg",
+  "iPhone 17 Pro": "/catalogo/d09.jpg",
+  'Tablet 10"': "/catalogo/d10.jpg",
+  "Smartwatch sport": "/catalogo/d11.jpg",
+  "Android gama alta": "/catalogo/d12.jpg",
+  "Teléfono básico": "/catalogo/d13.jpg",
+  "Monitor 24\" IPS": "/catalogo/d14.jpg",
+  "Altavoz BT": "/catalogo/d25.jpg",
+  "Gamepad inalámbrico": "/catalogo/d26.jpg",
+  "SSD NVMe 1TB": "/catalogo/d27.jpg",
+  "RAM DDR4 16GB": "/catalogo/d28.jpg",
+  "Fuente 650W 80+": "/catalogo/d29.jpg",
+  "Router Wi‑Fi 6": "/catalogo/d30.jpg",
+  "Switch 8 puertos": "/catalogo/d31.jpg",
+  "Disco HDD 2TB": "/catalogo/d32.jpg",
+  "Hub USB‑C 7 en 1": "/catalogo/d33.jpg",
+  "SSD externo 500GB": "/catalogo/d34.jpg",
+  "Placa base AM5": "/catalogo/d35.jpg",
+  "Caja ATX mesh": "/catalogo/d36.jpg",
+};
+function imgOk(p = {}) { return IMG_BY_NAME[p.nombre] || p.imagen || ''; }
 function pillYEmoji(p) {
   if (p.tipo && TIP[p.tipo]) return [PIL[p.tipo] || p.tipo, TIP[p.tipo]];
   const c = p.categoria || '';
@@ -47,7 +75,7 @@ function api(path, opts = {}) {
 }
 function nombreVisible(x = {}) {
   const n = String(x.nombre || '').trim();
-  if (n) return n.split(/\s+/)[0] || n;
+  if (n) return n;
   const e = String(x.email || '').toLowerCase().trim();
   if (e === 'admin@admin.es') return 'administrador';
   if (e === 'hola@hola.es') return 'hola';
@@ -58,13 +86,13 @@ function esSesionInvalida(msg = '') {
   return m.includes('no user') || m.includes('token malo') || m.includes('sin token') || m.includes('401');
 }
 export default function App() {
-  const [page, setPage] = useState('tienda');
+  const [page, setPage] = useState(() => localStorage.getItem('page') || 'tienda');
   const [log, setLog] = useState(() => !!localStorage.getItem('t'));
   const [sesEmail, setSesEmail] = useState(() => localStorage.getItem('se') || '');
   const [email, setE] = useState(''), [pass, setP] = useState(''), [nom, setNom] = useState(''), [ape, setApe] = useState(''), [tel, setTel] = useState(''), [msg, setM] = useState('');
   const [adm, setAdm] = useState(false), [cred, setCred] = useState(0), [esp, setEsp] = useState(false), [cmpM, setCmpM] = useState(''), [miEmail, setMiEmail] = useState('');
   const [admTab, setAdmTab] = useState('usuarios'), [users, setUsers] = useState([]), [notifs, setNotifs] = useState([]), [uForm, setUForm] = useState(null), [nuevoE, setNuevoE] = useState(''), [nuevoP, setNuevoP] = useState('');
-  const [list, setL] = useState(DEMO), [cat, setCat] = useState('todas');
+  const [list, setL] = useState([]), [cat, setCat] = useState(() => localStorage.getItem('cat') || 'todas');
   const [presC, setPresC] = useState(''), [usoC, setUsoC] = useState('general'), [prioC, setPrioC] = useState('mix'), [cmpOn, setCmpOn] = useState(false);
   const [paySecs, setPaySecs] = useState(0);
   const [payDone, setPayDone] = useState(false);
@@ -75,6 +103,7 @@ export default function App() {
   const [editCampo, setEditCampo] = useState('');
   const [editVal, setEditVal] = useState('');
   const prevCred = useRef(0), prevEsp = useRef(false);
+  const precioCmp = cat === 'todas' ? 4.99 : 2.99;
   function cerrarSesionPorError() {
     localStorage.removeItem('t');
     localStorage.removeItem('se');
@@ -99,10 +128,15 @@ export default function App() {
   }
   useEffect(() => {
     api('/api/productos')
-      .then((x) => { if (Array.isArray(x) && x.length) setL(x); else setL(DEMO); })
-      .catch(() => setL(DEMO));
+      .then((x) => { setL(Array.isArray(x) ? x : []); })
+      .catch(() => setL([]));
   }, []);
+  useEffect(() => { localStorage.setItem('page', page); }, [page]);
+  useEffect(() => { localStorage.setItem('cat', cat); }, [cat]);
   useEffect(() => { if (!log) setCmpOn(false); }, [log]);
+  useEffect(() => {
+    if (!log && (page === 'perfil' || page === 'admin' || page === 'pasarela')) setPage('tienda');
+  }, [log, page]);
   useEffect(() => {
     if (!log) { setAdm(false); setCred(0); setEsp(false); setMiEmail(''); return; }
     syncMe().catch((e) => { if (esSesionInvalida(e.message)) cerrarSesionPorError(); });
@@ -146,6 +180,13 @@ export default function App() {
       try { setNotifs(await api('/api/admin/notificaciones')); } catch (e) { setNotifs([]); }
     })();
   }, [page, adm]);
+  useEffect(() => {
+    if (page !== 'admin' || !adm || admTab !== 'notifs') return;
+    const t = setInterval(async () => {
+      try { setNotifs(await api('/api/admin/notificaciones')); } catch (e) {}
+    }, 1200);
+    return () => clearInterval(t);
+  }, [page, adm, admTab]);
   async function login() {
     try {
       const x = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password: pass }) });
@@ -162,7 +203,7 @@ export default function App() {
     try { const x = await api('/api/comparativa/creditos'); const n = x.n || 0, e = !!x.espera; setCred(n); setEsp(e); prevCred.current = n; prevEsp.current = e; } catch (e) {}
   }
   async function solPago() {
-    try { await api('/api/comparativa/solicitar', { method: 'POST' }); setCmpM('Pedido al admin. Espera confirmación.'); setPayDone(false); setPaySecs(0); setPage('pasarela'); refCred(); }
+    try { await api('/api/comparativa/solicitar', { method: 'POST', body: JSON.stringify({ euros: precioCmp }) }); setCmpM('Pedido al admin. Espera confirmación.'); setPayDone(false); setPaySecs(0); setPage('pasarela'); refCred(); }
     catch (e) { const m = String(e.message || ''); setCmpM(m.includes('404') ? '' : m); }
   }
   async function activCmp() {
@@ -269,7 +310,7 @@ export default function App() {
           const [txPill, em] = pillYEmoji(pr);
           return (
             <article key={key(pr, i)} className={cx} data-cat={catk}>
-              <FotoProd url={pr.imagen} emoji={em} />
+              <FotoProd url={imgOk(pr)} emoji={em} />
               <span className="catpill">{txPill}</span>
               <h3>{pr.nombre}</h3>
               <p className="spec">{pr.specs}</p>
@@ -321,7 +362,7 @@ export default function App() {
                 <span>✓ Catálogo amplio IT</span>
               </div>
             </section>
-            <p className="lead-sub">{log ? (adm ? 'Como administrador puedes usar el comparador directamente en todas las categorías.' : 'Cada comparativa son 2,99 €: pides el cobro, el admin lo confirma y ganas 1 uso del comparador.') : 'Aquí tienes todo el muestrario. Catálogo abierto; el comparador por presupuesto/uso solo está disponible si entras con tu cuenta.'}</p>
+            <p className="lead-sub">{log ? (adm ? 'Como administrador puedes usar el comparador directamente en todas las categorías.' : 'Comparar en catálogo completo cuesta 4,99 € y en una categoría concreta 2,99 €; pides el cobro, el admin lo confirma y ganas 1 uso del comparador.') : 'Aquí tienes todo el muestrario. Catálogo abierto; el comparador por presupuesto/uso solo está disponible si entras con tu cuenta.'}</p>
             {log ? (
               <div className="comparador panel">
                 <strong>Comparador</strong>
@@ -352,7 +393,7 @@ export default function App() {
                   </label>
                 </div>
                 {!adm && <div className="payRow">
-                  <button type="button" className="outline" disabled={esp} onClick={solPago}>Pagar 2,99 €</button>
+                  <button type="button" className="outline" disabled={esp} onClick={solPago}>Pagar {precioCmp.toFixed(2).replace('.', ',')} €</button>
                 </div>}
                 <button type="button" className="go" disabled={(!adm && cred < 1) || cmpOn} onClick={activCmp}>Buscar mejor en cada categoría</button>
                 <button type="button" className="ghostSmall" onClick={resetFiltros}>Restablecer filtros</button>
@@ -495,7 +536,7 @@ export default function App() {
           <div className="modalBox" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="modalClose" onClick={() => setProdVer(null)}>X</button>
             <h3>{prodVer.nombre}</h3>
-            <div className="modalImg"><img src={prodVer.imagen} alt={prodVer.nombre} /></div>
+            <div className="modalImg"><img src={imgOk(prodVer)} alt={prodVer.nombre} /></div>
             <p><b>Precio:</b> {prodVer.precio} €</p>
             <p><b>Categoría:</b> {prodVer.categoria || '—'}</p>
             <div className="specBox">

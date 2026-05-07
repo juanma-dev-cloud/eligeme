@@ -3,12 +3,14 @@ const mongoose = require("mongoose");
 const Product = require("../models/Product");
 const User = require("../models/User");
 const auth = require("../middleware/authMiddleware");
+const catalogoEjemplo = require("../catalogoEjemplo");
 r.get("/productos", async (_, res) => {
   try {
-    if (mongoose.connection.readyState !== 1) return res.json([]);
-    res.json(await Product.find());
+    if (mongoose.connection.readyState !== 1) return res.json(catalogoEjemplo);
+    const items = await Product.find();
+    res.json(Array.isArray(items) && items.length ? items : catalogoEjemplo);
   } catch {
-    res.json([]);
+    res.json(catalogoEjemplo);
   }
 });
 r.post("/productos", auth, async (req, res) => {
